@@ -1,102 +1,130 @@
-# FrameLine
+# FrameLine: local episode annotation workflow
 
-FrameLine is a local, frame-accurate video viewer for checkpoint annotation and timeline inspection. Files stay on the computer and are never uploaded.
+Inspect source-frame video, mark checkpoint/transition segments, edit progress
+inside a segment, and save checkpoint JSON for downstream training.
+This component lives inside the PhaseSpline repository; it is not an independent
+Git repository. Local changes to the viewer and helper remain separate from training code.
 
-Older MPEG-4 Part 2 videos are converted automatically to a temporary browser-compatible copy by the local FFmpeg installation. This is the codec used by the LeHome episode videos.
+## Input and output contract
 
-## Start locally
+| Input | Where supplied | Output |
+| --- | --- | --- |
+| Local episode MP4 | Open video / drag and drop | Browser view without changing source frames |
+| Ordered labels or saved checkpoints | Load JSON | Editable labeled segments |
+| Origami episode tree | FRAMELINE_ROBOT_ORIGAMI_DATASET_ROOT | Origami catalog and persistent annotation session |
+| Segment bounds and progress edits | Timeline/editor | checkpoints.json with source-frame intervals and progress |
+| Session state | Local helper | .frameline_sessions; not a model checkpoint |
 
-Requires Node.js 22 or newer and FFmpeg available on `PATH`.
+The origami helper uses head-left video and episode meta.json. Manual mode can
+load one already annotated episode without starting a new dataset sampling session.
 
-```powershell
-cd D:\LeHome-Challenge\Lehome-Spline-ICRA2027\Video-Frames-Timeline-Viewer
-npm install
+## 1. Install
+
+Requires Node >=22.13.0 as specified in package.json, npm, and FFmpeg/ffprobe on PATH.
+
+~~~text
+npm ci
+~~~
+
+Use the lockfile; do not regenerate it merely to start the viewer.
+
+## 2. Select the dataset and start
+
+PowerShell:
+
+~~~powershell
+$env:FRAMELINE_ROBOT_ORIGAMI_DATASET_ROOT = "E:/Robot-Origami-Challenge/Competition_Paper_Reprocessed_Dataset"
+$env:FRAMELINE_ROBOT_ORIGAMI_EPISODES_PER_SEASON = "5"
 npm run dev
-```
+~~~
 
-Open [http://localhost:3000](http://localhost:3000) and drag a video onto the page.
+Unix shell:
 
-On Windows, you can also double-click `start-viewer.bat` from this folder.
+~~~bash
+FRAMELINE_ROBOT_ORIGAMI_DATASET_ROOT=/path/to/episodes-parent npm run dev
+~~~
 
-## LeHome dataset annotation mode
+Open http://localhost:3000 in Chrome. The npm launcher starts the app and local
+media/session helper. Opening a different port can break the helper's configured
+localhost:3000 CORS contract. start-viewer.bat is a convenience wrapper on Windows.
+Do not run a second copy on the same ports.
 
-The local helper is configured by default for:
+## 3. Load an existing origami episode
 
-```text
-D:\pretrain_lehome_all_garment_data_z180
-```
+Use the origami workflow on the opening screen for the configured episode catalog,
+or Open video and select episodes/<uid>/videos/head_left.mp4 in manual mode.
+Load its labels/checkpoints.json or labels/transfer_checkpoints.json with Load JSON.
+Use the file matching the episode and source frame count; do not load another
+episode's boundaries just because its fold sequence is similar.
 
-From the opening screen, select **Start 25% sampling session**. FrameLine creates one persistent random sampling session covering the garment categories in this order:
+The optional public/origami-segment-labels.json contains the local origami label
+template. It must be present when the selected UI path requests it. The LeHome
+sampling session and FRAMELINE_DATASET_ROOT belong to the separate garment workflow.
 
-1. Pant
-2. Shorts
-3. Top — long sleeve
-4. Top — short sleeve
+## 4. Annotate checkpoints and transitions
 
-Exactly 25% of each category is targeted (1,045 episodes in total for the current 4,180-episode dataset). Episodes that already have a temporal checkpoint are excluded before random sampling. The saved session queue survives page reloads and can be resumed.
+1. Load the ordered label vocabulary.
+2. Choose Annotate mode and select a segment.
+3. Scrub to the segment's exclusive end and press Enter to commit.
+4. Continue through contiguous progress and transition segments.
+5. Inspect completed boundaries and their associated image frames.
+6. Save checkpoints.json and confirm the destination before leaving the episode.
 
-The dataset stores frames inside Parquet files, so FrameLine creates a temporary H.264 viewing copy for each selected episode. These temporary videos are kept outside the dataset and do not modify the source Parquet files.
+Source frames are zero-based. Saved segments use start_frame and
+end_frame_exclusive, avoiding gaps/overlaps between adjacent segments.
+The file also contains video/frame metadata and progress information.
 
-Complete the contiguous annotation, select **Save episode checkpoint**, and then select **Next episode**. The checkpoint is written automatically to:
+## 5. Edit progress inside a segment
 
-```text
-<dataset>\annotations\temporal_checkpoints\chunk-NNN\episode_NNNNNN\checkpoints.json
-```
+Use Progress Edit for piecewise progress changes and retries. Select the completed
+segment, add/drag its progress control points, and commit with Enter. Inspect how
+the direction changes relate to the video before exporting a training target.
+This does not alter the source video or robot trajectory.
 
-The session tracker at the top reports sampled and completed episode counts overall and per garment category. Once all sampled episodes in the active category are complete, **Next episode** moves to the first remaining episode in the next category.
+## Main controls
 
-Category-specific checkpoint vocabularies are loaded from `public/garment-segment-labels.json`. Edit that file before beginning a production annotation session if the phase names need to change.
+| Control | Purpose |
+| --- | --- |
+| Left/Right | Source-frame step; holding accelerates navigation |
+| Jump to frame | Exact frame selection |
+| S / A / P | Scrub / Annotate / Progress Edit |
+| Space | Playback in Scrub; progress direction behavior in annotation mode |
+| Enter | Commit current boundary/progress edit |
+| Ctrl+Z / Ctrl+Y | Undo/redo |
+| Shift / Ctrl while dragging a progress point | Constrain vertical/horizontal edits |
 
-To use a different compatible dataset root for a launch:
+## 6. Verify and hand off
 
-```powershell
-$env:FRAMELINE_DATASET_ROOT = "D:\path\to\dataset"
-npm run dev
-```
+Check frame count/FPS, label order, full episode coverage, exclusive endpoints and
+progress at retries. Save labels/checkpoints.json under the correct processed episode.
+Use manual references for DTW; keep transferred labels distinguishable from manual
+ground truth. This tool does not run DTW or train a planner.
 
-## Controls
+## Development and troubleshooting
 
-- Drag and drop, or select **Open video**, to load a local video.
-- Click or drag anywhere on the timeline to scrub.
-- Press Left/Right Arrow to move exactly one source frame.
-- Hold Left/Right Arrow to accelerate through 1×, 3×, 6×, and 12× frame steps.
-- Press Space to play or pause.
-- Enter an exact source frame in **Jump to frame**.
-- Edit **Source FPS** when inspecting a non-MP4 file or overriding unusual metadata.
-- Adjust **Video size** to scale the preview between 50% and 100% without changing the source video or frame indexing.
-- The video stays centered at its native aspect ratio; Annotation Workflow sits vertically between Current Position and Temporal Segments.
-- While annotating, dragging or editing previews the current boundary. Press **Enter** to commit that segment and advance to the next one.
-- Use **Up/Down** to select any temporal-segment row, or click a row directly. After Enter, the following segment is selected by default.
-- Press **Ctrl+Z** to cancel a pending boundary or restore the annotation state from before the latest Enter commit or Clear Boundaries action.
-- A second timeline lane visualizes normalized progress inside every saved segment. Progress starts at 0 and normally reaches 1 with a constant slope.
-- In **Annotate** mode, press **Space** at a frame to reverse the progress direction without leaving the segment; press Space again later to switch back to increasing. In **Scrub** mode, Space still controls playback.
-- Saved checkpoints include direction-change keyframes and dense per-frame progress values for every segment.
-- **Progress Edit** mode exposes the active segment's progress curve. Click in the progress lane to create a control point, drag vertically to change progress and horizontally to change its frame, then press **Enter** to commit it.
-- Each committed control point splits the curve into independently sloped linear pieces. Add as many points as needed; the segment endpoints remain fixed at progress 0 and 1.
-- Clicking directly inside any completed segment's progress bar automatically selects that segment and opens **Progress Edit** mode at the clicked frame and progress value.
-- While dragging a progress point, hold **Shift** for vertical-only progress changes or **Ctrl** for horizontal-only frame changes. Point placement uses the progress lane's exact cursor coordinates.
-- Use **Ctrl+Z** to undo and **Ctrl+Y** to redo committed segment or progress changes. Making a new edit after undo clears the redo history.
-- Press **S** for Scrub mode, **A** for Annotate mode, or **P** for Progress Edit mode whenever focus is not inside an input field.
-- In Progress Edit mode, scrub outside the progress lane to position the red frame cursor. Clicking the progress lane prepares a point at that cursor frame and the curve's existing progress value; the click itself changes neither axis. Dragging then adjusts the point relative to its starting position.
-
-## Contiguous temporal annotation
-
-After opening a video, use **Load JSON** to load either:
-
-- A label-list JSON containing an ordered `labels` array.
-- An existing `checkpoints.json` containing both `labels` and `segments`.
-
-You can also select **Use sample labels** to load `public/sample-segments.json`, which contains the nine pants-folding phases used by the LeHome examples.
-
-Select **Annotate**, choose a segment, and drag on the single timeline to set its exclusive end boundary. The first segment always starts at frame 0. Each following segment automatically starts at the previous segment's exclusive end, so overlaps and gaps cannot be created. Select any completed segment to edit its boundary numerically.
-
-When every label covers the video through its final frame, **Save checkpoints.json** becomes available. Supported browsers show a local save picker; other browsers download the file. The generated JSON uses zero-based `[start_frame, end_frame_exclusive)` ranges and includes `end_frame_inclusive`, `num_frames`, summary, frame metadata, and complete-coverage flags.
-
-For MP4, MOV, and M4V inputs, MP4Box reads the video track's exact sample count, duration, FPS, codec, and dimensions. WebM and other browser-supported inputs use video duration plus the editable FPS value.
-
-## Build and test
-
-```powershell
+~~~text
 npm run build
 npm test
-```
+npm run lint
+~~~
+
+- Blank video: check FFmpeg and codec support; the helper may prepare a compatible copy.
+- UI loads but no dataset: inspect the helper terminal and configured dataset root.
+- JSON fails: compare its frame count and labels with the loaded video.
+- Local-file privacy: manual files are handled locally, while helper dataset mode
+  deliberately persists annotations/session state on this machine.
+- A port conflict is not fixed by changing the UI URL alone; stop the duplicate
+  process and keep app/helper configuration aligned.
+
+## How to use this guide
+
+Run the workflow in order, not every Python file. All example paths in angle brackets
+are placeholders. Run commands from this component's root unless stated otherwise.
+Python commands with slash-separated relative paths work in PowerShell and a Unix shell.
+
+- [Script/module reference](docs/SCRIPT_REFERENCE.md): source entry points, purpose, CLI arguments and top-level APIs.
+- [Config reference](docs/CONFIG_REFERENCE.md): every included configuration and its actual current keys/values.
+- [Previous README](docs/README_BEFORE_WORKFLOW.md): preserved original setup and historical notes.
+
+Commands were checked against source and parsers. Full training, full dataset builds,
+model restoration and robot services were not executed to write this documentation.

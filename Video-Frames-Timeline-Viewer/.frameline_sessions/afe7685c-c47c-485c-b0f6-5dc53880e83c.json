@@ -1,0 +1,780 @@
+{
+  "schema_version": "3.0",
+  "session_mode": "robot_origami",
+  "session_id": "afe7685c-c47c-485c-b0f6-5dc53880e83c",
+  "dataset_roots": {
+    "robot_origami": "E:\\Robot-Origami-Challenge\\Competition_Paper_Reprocessed_Dataset"
+  },
+  "round_count": 5,
+  "episodes_per_season": 5,
+  "created_at": "2026-08-22T18:17:48.447Z",
+  "updated_at": "2026-12-12T13:10:13.472Z",
+  "status": "active",
+  "datasets": [
+    {
+      "id": "robot_origami",
+      "label": "Robot Origami",
+      "root": "E:\\Robot-Origami-Challenge\\Competition_Paper_Reprocessed_Dataset",
+      "total_episodes": 610,
+      "categories": [
+        {
+          "id": "season_POC22061_2026_07_14_10_09_42_train",
+          "label": "S01",
+          "full_label": "season_POC22061_2026_07_14_10_09_42_train",
+          "order_index": 0,
+          "total_episodes": 6,
+          "eligible_at_sampling": 6,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_11_01_49_train",
+          "label": "S02",
+          "full_label": "season_POC22061_2026_07_14_11_01_49_train",
+          "order_index": 1,
+          "total_episodes": 14,
+          "eligible_at_sampling": 14,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_13_36_02_train",
+          "label": "S03",
+          "full_label": "season_POC22061_2026_07_14_13_36_02_train",
+          "order_index": 2,
+          "total_episodes": 19,
+          "eligible_at_sampling": 19,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_15_06_58_train",
+          "label": "S04",
+          "full_label": "season_POC22061_2026_07_14_15_06_58_train",
+          "order_index": 3,
+          "total_episodes": 10,
+          "eligible_at_sampling": 10,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_15_43_22_train",
+          "label": "S05",
+          "full_label": "season_POC22061_2026_07_14_15_43_22_train",
+          "order_index": 4,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_16_42_30_train",
+          "label": "S06",
+          "full_label": "season_POC22061_2026_07_14_16_42_30_train",
+          "order_index": 5,
+          "total_episodes": 13,
+          "eligible_at_sampling": 13,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_19_16_15_train",
+          "label": "S07",
+          "full_label": "season_POC22061_2026_07_14_19_16_15_train",
+          "order_index": 6,
+          "total_episodes": 10,
+          "eligible_at_sampling": 10,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_14_20_09_08_train",
+          "label": "S08",
+          "full_label": "season_POC22061_2026_07_14_20_09_08_train",
+          "order_index": 7,
+          "total_episodes": 11,
+          "eligible_at_sampling": 11,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_15_10_13_37_train",
+          "label": "S09",
+          "full_label": "season_POC22061_2026_07_15_10_13_37_train",
+          "order_index": 8,
+          "total_episodes": 20,
+          "eligible_at_sampling": 20,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_15_13_58_14_train",
+          "label": "S10",
+          "full_label": "season_POC22061_2026_07_15_13_58_14_train",
+          "order_index": 9,
+          "total_episodes": 10,
+          "eligible_at_sampling": 10,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_15_16_41_55_train",
+          "label": "S11",
+          "full_label": "season_POC22061_2026_07_15_16_41_55_train",
+          "order_index": 10,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_15_19_11_36_train",
+          "label": "S12",
+          "full_label": "season_POC22061_2026_07_15_19_11_36_train",
+          "order_index": 11,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_16_14_33_56_train",
+          "label": "S13",
+          "full_label": "season_POC22061_2026_07_16_14_33_56_train",
+          "order_index": 12,
+          "total_episodes": 10,
+          "eligible_at_sampling": 10,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_16_16_38_49_train",
+          "label": "S14",
+          "full_label": "season_POC22061_2026_07_16_16_38_49_train",
+          "order_index": 13,
+          "total_episodes": 11,
+          "eligible_at_sampling": 11,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_16_19_17_52_train",
+          "label": "S15",
+          "full_label": "season_POC22061_2026_07_16_19_17_52_train",
+          "order_index": 14,
+          "total_episodes": 4,
+          "eligible_at_sampling": 4,
+          "target_sample_count": 4,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_17_10_23_21_train",
+          "label": "S16",
+          "full_label": "season_POC22061_2026_07_17_10_23_21_train",
+          "order_index": 15,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_17_13_35_14_train",
+          "label": "S17",
+          "full_label": "season_POC22061_2026_07_17_13_35_14_train",
+          "order_index": 16,
+          "total_episodes": 20,
+          "eligible_at_sampling": 20,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_17_15_59_04_train",
+          "label": "S18",
+          "full_label": "season_POC22061_2026_07_17_15_59_04_train",
+          "order_index": 17,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_17_19_08_00_train",
+          "label": "S19",
+          "full_label": "season_POC22061_2026_07_17_19_08_00_train",
+          "order_index": 18,
+          "total_episodes": 17,
+          "eligible_at_sampling": 17,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_18_10_03_25_train",
+          "label": "S20",
+          "full_label": "season_POC22061_2026_07_18_10_03_25_train",
+          "order_index": 19,
+          "total_episodes": 22,
+          "eligible_at_sampling": 22,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_18_14_27_01_train",
+          "label": "S21",
+          "full_label": "season_POC22061_2026_07_18_14_27_01_train",
+          "order_index": 20,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_18_16_25_10_train",
+          "label": "S22",
+          "full_label": "season_POC22061_2026_07_18_16_25_10_train",
+          "order_index": 21,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_18_19_17_14_train",
+          "label": "S23",
+          "full_label": "season_POC22061_2026_07_18_19_17_14_train",
+          "order_index": 22,
+          "total_episodes": 17,
+          "eligible_at_sampling": 17,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_19_11_07_12_train",
+          "label": "S24",
+          "full_label": "season_POC22061_2026_07_19_11_07_12_train",
+          "order_index": 23,
+          "total_episodes": 10,
+          "eligible_at_sampling": 10,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_19_15_31_44_train",
+          "label": "S25",
+          "full_label": "season_POC22061_2026_07_19_15_31_44_train",
+          "order_index": 24,
+          "total_episodes": 17,
+          "eligible_at_sampling": 17,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_19_17_03_24_train",
+          "label": "S26",
+          "full_label": "season_POC22061_2026_07_19_17_03_24_train",
+          "order_index": 25,
+          "total_episodes": 11,
+          "eligible_at_sampling": 11,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_19_19_10_55_train",
+          "label": "S27",
+          "full_label": "season_POC22061_2026_07_19_19_10_55_train",
+          "order_index": 26,
+          "total_episodes": 29,
+          "eligible_at_sampling": 29,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_20_10_07_49_train",
+          "label": "S28",
+          "full_label": "season_POC22061_2026_07_20_10_07_49_train",
+          "order_index": 27,
+          "total_episodes": 14,
+          "eligible_at_sampling": 14,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_20_13_39_45_train",
+          "label": "S29",
+          "full_label": "season_POC22061_2026_07_20_13_39_45_train",
+          "order_index": 28,
+          "total_episodes": 15,
+          "eligible_at_sampling": 15,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_20_15_33_56_train",
+          "label": "S30",
+          "full_label": "season_POC22061_2026_07_20_15_33_56_train",
+          "order_index": 29,
+          "total_episodes": 25,
+          "eligible_at_sampling": 25,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_20_19_18_42_train",
+          "label": "S31",
+          "full_label": "season_POC22061_2026_07_20_19_18_42_train",
+          "order_index": 30,
+          "total_episodes": 20,
+          "eligible_at_sampling": 20,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_21_10_09_04_train",
+          "label": "S32",
+          "full_label": "season_POC22061_2026_07_21_10_09_04_train",
+          "order_index": 31,
+          "total_episodes": 21,
+          "eligible_at_sampling": 21,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_21_13_48_47_train",
+          "label": "S33",
+          "full_label": "season_POC22061_2026_07_21_13_48_47_train",
+          "order_index": 32,
+          "total_episodes": 10,
+          "eligible_at_sampling": 10,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_21_19_11_50_train",
+          "label": "S34",
+          "full_label": "season_POC22061_2026_07_21_19_11_50_train",
+          "order_index": 33,
+          "total_episodes": 3,
+          "eligible_at_sampling": 3,
+          "target_sample_count": 3,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_21_19_41_05_train",
+          "label": "S35",
+          "full_label": "season_POC22061_2026_07_21_19_41_05_train",
+          "order_index": 34,
+          "total_episodes": 15,
+          "eligible_at_sampling": 15,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_22_10_09_42_train",
+          "label": "S36",
+          "full_label": "season_POC22061_2026_07_22_10_09_42_train",
+          "order_index": 35,
+          "total_episodes": 22,
+          "eligible_at_sampling": 22,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_22_13_37_20_train",
+          "label": "S37",
+          "full_label": "season_POC22061_2026_07_22_13_37_20_train",
+          "order_index": 36,
+          "total_episodes": 15,
+          "eligible_at_sampling": 15,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        },
+        {
+          "id": "season_POC22061_2026_07_23_10_20_33_train",
+          "label": "S38",
+          "full_label": "season_POC22061_2026_07_23_10_20_33_train",
+          "order_index": 37,
+          "total_episodes": 22,
+          "eligible_at_sampling": 22,
+          "target_sample_count": 5,
+          "sampled_episode_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "completed_episode_indices": [
+            0,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

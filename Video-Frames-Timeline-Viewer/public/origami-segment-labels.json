@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "description": "Robot origami checkpoint vocabulary for the competition-paper reprocessed dataset.",
+  "templates": [
+    {
+      "category_id": "robot_origami",
+      "task": {
+        "name": "airplane origami folding",
+        "description": "Sequential semantic phases for the robot origami airplane task.",
+        "garment_type": "origami_airplane"
+      },
+      "labels": [
+        "align first triangle fold",
+        "completed alignment of first triangle fold",
+        "creasing on first triangle fold",
+        "completed creasing and first triangle fold",
+        "align second triangle fold",
+        "completed alignment of second triangle fold",
+        "creasing on second triangle fold",
+        "completed creasing and second triangle fold",
+        "folding and aligning along center crease",
+        "completed aligning fold along center crease",
+        "creasing again along center fold",
+        "completed creasing along center fold",
+        "align first wing fold",
+        "completed alignment of first wing fold",
+        "creasing on first wing fold",
+        "completed creasing on first wing fold",
+        "align second wing fold",
+        "completed alignment of second wing fold",
+        "creasing on second wing fold",
+        "completed creasing on second wing fold",
+        "aligning and holding airplane center",
+        "completed alignment and held airplane center",
+        "creasing wings along airplane center",
+        "completed creasing wings along airplane center",
+        "picking up airplane about the center",
+        "completed picking up airplane about the center",
+        "placing down finished airplane",
+        "completed placing down finished airplane",
+        "reset to default position"
+      ]
+    }
+  ]
+}

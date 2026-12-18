@@ -147,29 +147,39 @@ test("single-lane annotation imports labels and exports contiguous checkpoints",
 });
 
 test("dataset mode samples unannotated garment episodes and saves per-episode checkpoints", async () => {
-  const [page, helper, extractor, labels, readme] = await Promise.all([
+  const [page, helper, extractor, labels, origamiLabels, readme] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../scripts/run-local.mjs", import.meta.url), "utf8"),
     readFile(new URL("../scripts/extract-episode-video.py", import.meta.url), "utf8"),
     readFile(new URL("../public/garment-segment-labels.json", import.meta.url), "utf8"),
+    readFile(new URL("../public/origami-segment-labels.json", import.meta.url), "utf8"),
     readFile(new URL("../README.md", import.meta.url), "utf8"),
   ]);
   const templates = JSON.parse(labels).templates;
+  const origamiTemplates = JSON.parse(origamiLabels).templates;
 
   assert.deepEqual(templates.map((template) => template.category_id), [
-    "pant",
+    "pants",
     "shorts",
     "top_long_sleeve",
     "top_short_sleeve",
   ]);
+  assert.deepEqual(origamiTemplates.map((template) => template.category_id), ["robot_origami"]);
   assert.match(page, /Start 25% sampling session/);
+  assert.match(page, /Robot origami mode/);
+  assert.match(page, /Start 5-per-season session/);
+  assert.match(page, /Use origami labels/);
+  assert.match(page, /timeline-zoom-controls/);
   assert.match(page, /dataset-session-tracker/);
   assert.match(page, /Next episode/);
   assert.match(page, /Save episode checkpoint/);
-  assert.match(page, /\/dataset\/checkpoint/);
+  assert.match(page, /datasetEndpointBase}\/checkpoint/);
+  assert.match(helper, /origami\/checkpoint/);
+  assert.match(helper, /head_left/);
+  assert.match(helper, /roundIndex/);
   assert.match(helper, /Math\.round\(allEpisodeIndices\.length \* 0\.25\)/);
-  assert.match(helper, /!existsSync\(checkpointPath\(episodeIndex\)\)/);
-  assert.match(helper, /annotations.*temporal_checkpoints/);
+  assert.match(helper, /!existsSync\(checkpointPath\(dataset, episodeIndex\)\)/);
+  assert.match(helper, /annotations[\s\S]*temporal_checkpoints/);
   assert.match(helper, /frameline_sessions/);
   assert.match(helper, /episode_\$\{String\(episodeIndex\)\.padStart\(6, "0"\)\}/);
   assert.match(extractor, /observation\.images\.top_rgb/);

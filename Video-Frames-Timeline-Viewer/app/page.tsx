@@ -4,6 +4,7 @@ import {
   ChangeEvent,
   DragEvent,
   PointerEvent as ReactPointerEvent,
+  WheelEvent as ReactWheelEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -28,6 +29,7 @@ type TranscodeResponse = {
 type DatasetCategoryInfo = {
   id: string;
   label: string;
+  full_label?: string;
   start: number;
   endExclusive: number;
   total_episodes: number;
@@ -36,6 +38,8 @@ type DatasetCategoryInfo = {
 type DatasetCategoryProgress = {
   id: string;
   label: string;
+  full_label?: string;
+  order_index?: number;
   total_episodes: number;
   eligible_at_sampling: number;
   target_sample_count: number;
@@ -66,7 +70,8 @@ type DatasetSourceInfo = {
 type DatasetSession = {
   session_id: string;
   created_at: string;
-  sample_fraction: number;
+  session_mode?: "dataset" | "robot_origami";
+  sample_fraction: number | null;
   status: "active" | "complete";
   datasets: DatasetProgress[];
   categories: DatasetCategoryProgress[];
@@ -77,10 +82,15 @@ type DatasetSession = {
   active_episode_index: number | null;
   sampled_count: number;
   completed_count: number;
+  round_count?: number;
+  current_round?: number;
+  season_count?: number;
+  episodes_per_season?: number;
 };
 
 type DatasetInfo = {
   available: boolean;
+  session_mode?: "dataset" | "robot_origami";
   root: string;
   total_episodes?: number;
   fps?: number;
@@ -88,6 +98,11 @@ type DatasetInfo = {
   categories?: DatasetCategoryInfo[];
   active_session?: DatasetSession | null;
   checkpoint_directory?: string;
+  sampling?: {
+    episodes_per_season: number;
+    season_count: number;
+    planned_episode_count: number;
+  };
   error?: string;
 };
 
@@ -107,6 +122,8 @@ type DatasetEpisode = {
   width: number;
   height: number;
   fps: number;
+  label_template_id?: string;
+  media_label?: string;
 };
 
 type SaveStatus = {
@@ -142,7 +159,15 @@ type GarmentTemplateDocument = {
   templates?: GarmentLabelTemplate[];
 };
 
-type WorkflowMode = "dataset" | "manual";
+type OrigamiLabelTemplate = AnnotationDocument & {
+  category_id?: string;
+};
+
+type OrigamiTemplateDocument = {
+  templates?: OrigamiLabelTemplate[];
+};
+
+type WorkflowMode = "dataset" | "origami" | "manual";
 
 type AnnotationSegment = {
   segment_id: number;
@@ -197,7 +222,12 @@ const ACCEPTED_EXTENSIONS = [".mp4", ".m4v", ".mov", ".webm"];
 const SEGMENT_COLORS = ["#6ee7ff", "#a78bfa", "#fb7185", "#fbbf24", "#34d399", "#60a5fa", "#f472b6", "#a3e635", "#fb923c", "#22d3ee"];
 const LOCAL_HELPER = "http://127.0.0.1:3001";
 const ANNOTATION_CATEGORY_IDS = new Set(["shorts", "top_long_sleeve", "top_short_sleeve"]);
+const ORIGAMI_LABEL_TEMPLATE_ID = "robot_origami";
 const PREPARED_QUEUE_TARGET = 5;
+const MIN_VIDEO_DISPLAY_SCALE = 25;
+const MAX_VIDEO_DISPLAY_SCALE = 400;
+const TIMELINE_WHEEL_ZOOM_SENSITIVITY = 0.0035;
+const VIDEO_WHEEL_ZOOM_SENSITIVITY = 0.004;
 
 function clamp(value: number, minimum: number, maximum: number) {
   return Math.min(maximum, Math.max(minimum, value));
@@ -440,7 +470,10 @@ export default function Home() {
   const [holdSpeed, setHoldSpeed] = useState(1);
   const [isPreparing, setIsPreparing] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [videoDisplayScale, setVideoDisplayScale] = useState(75);
+  const [videoDisplayScale, setVideoDisplayScale] = useState(100);
+  const [videoZoomOrigin, setVideoZoomOrigin] = useState({ x: 50, y: 50 });
+  const [timelineZoom, setTimelineZoom] = useState(1);
+  const [timelineWindowStart, setTimelineWindowStart] = useState(0);
   const [annotationLabels, setAnnotationLabels] = useState<string[]>([]);
   const [annotationSegments, setAnnotationSegments] = useState<AnnotationSegment[]>([]);
   const [annotationBase, setAnnotationBase] = useState<AnnotationDocument | null>(null);
@@ -453,22 +486,41 @@ export default function Home() {
   const [pendingProgressPoint, setPendingProgressPoint] = useState<{ segmentIndex: number; frame: number; progress: number; originalFrame?: number } | null>(null);
   const [datasetInfo, setDatasetInfo] = useState<DatasetInfo | null>(null);
   const [datasetSession, setDatasetSession] = useState<DatasetSession | null>(null);
+  const [origamiInfo, setOrigamiInfo] = useState<DatasetInfo | null>(null);
+  const [origamiSession, setOrigamiSession] = useState<DatasetSession | null>(null);
   const [datasetEpisode, setDatasetEpisode] = useState<DatasetEpisode | null>(null);
   const [datasetBusy, setDatasetBusy] = useState(false);
-  const [datasetMessage, setDatasetMessage] = useState("Checking the configured human and sim LeRobot datasets…");
+  const [datasetMessages, setDatasetMessages] = useState<Record<"dataset" | "origami", string>>({
+    dataset: "Checking the configured human and sim LeRobot datasets…",
+    origami: "Checking the robot origami competition dataset…",
+  });
   const [datasetCheckpointSaved, setDatasetCheckpointSaved] = useState(false);
   const [previousSaveStatus, setPreviousSaveStatus] = useState<SaveStatus>({ state: "idle", message: "No episode saved yet" });
   const [queuedEpisodeStatus, setQueuedEpisodeStatus] = useState("Next episode queue idle");
   const [preparedEpisodeQueue, setPreparedEpisodeQueue] = useState<PreparedQueueItem[]>([]);
   const [workflowMode, setWorkflowMode] = useState<WorkflowMode>("dataset");
   const [garmentTemplates, setGarmentTemplates] = useState<GarmentLabelTemplate[]>([]);
+  const [origamiTemplates, setOrigamiTemplates] = useState<OrigamiLabelTemplate[]>([]);
   const [templateLoadError, setTemplateLoadError] = useState("");
   const [manualCategoryId, setManualCategoryId] = useState("");
 
   const maxFrame = Math.max(0, totalFrames - 1);
-  const progress = maxFrame > 0 ? currentFrame / maxFrame : 0;
   const isDatasetMode = workflowMode === "dataset";
+  const isOrigamiMode = workflowMode === "origami";
   const isManualMode = workflowMode === "manual";
+  const isDatasetWorkflow = isDatasetMode || isOrigamiMode;
+  const activeDatasetInfo = isOrigamiMode ? origamiInfo : datasetInfo;
+  const activeDatasetSession = isOrigamiMode ? origamiSession : datasetSession;
+  const datasetEndpointBase = isOrigamiMode ? "origami" : "dataset";
+  const activeDatasetMessage = datasetMessages[isOrigamiMode ? "origami" : "dataset"];
+  const timelineVisibleFrames = Math.max(12, Math.min(totalFrames || 12, Math.ceil((totalFrames || 12) / timelineZoom)));
+  const maxTimelineWindowStart = Math.max(0, totalFrames - timelineVisibleFrames);
+  const timelineStartFrame = clamp(timelineWindowStart, 0, maxTimelineWindowStart);
+  const timelineEndExclusive = Math.min(totalFrames, timelineStartFrame + timelineVisibleFrames);
+  const timelineFrameSpan = Math.max(1, timelineEndExclusive - timelineStartFrame);
+  const progress = timelineFrameSpan > 1 && currentFrame >= timelineStartFrame && currentFrame < timelineEndExclusive
+    ? (currentFrame - timelineStartFrame) / (timelineFrameSpan - 1)
+    : 0;
 
   useEffect(() => {
     currentFrameRef.current = currentFrame;
@@ -481,6 +533,39 @@ export default function Home() {
   useEffect(() => {
     preparedEpisodeQueueRef.current = preparedEpisodeQueue;
   }, [preparedEpisodeQueue]);
+
+  useEffect(() => {
+    setTimelineWindowStart((current) => clamp(current, 0, maxTimelineWindowStart));
+  }, [maxTimelineWindowStart]);
+
+  useEffect(() => {
+    if (!totalFrames) return;
+    setTimelineWindowStart((current) => {
+      if (currentFrame < current) {
+        return clamp(currentFrame - Math.floor(timelineFrameSpan * 0.12), 0, maxTimelineWindowStart);
+      }
+      if (currentFrame >= current + timelineFrameSpan) {
+        return clamp(currentFrame - Math.floor(timelineFrameSpan * 0.88), 0, maxTimelineWindowStart);
+      }
+      return current;
+    });
+  }, [currentFrame, maxTimelineWindowStart, timelineFrameSpan, totalFrames]);
+
+  const setDatasetModeMessage = useCallback((mode: "dataset" | "origami", message: string) => {
+    setDatasetMessages((current) => ({ ...current, [mode]: message }));
+  }, []);
+
+  const updateTimelineZoom = useCallback((nextZoom: number, anchorFrame = currentFrameRef.current) => {
+    const clampedZoom = clamp(Number(nextZoom), 1, 64);
+    const total = Math.max(12, totalFrames || 12);
+    const nextVisibleFrames = Math.max(12, Math.min(total, Math.ceil(total / clampedZoom)));
+    setTimelineZoom(clampedZoom);
+    setTimelineWindowStart(clamp(anchorFrame - Math.floor(nextVisibleFrames / 2), 0, Math.max(0, totalFrames - nextVisibleFrames)));
+  }, [totalFrames]);
+
+  const updateVideoDisplayScale = useCallback((nextScale: number) => {
+    setVideoDisplayScale(clamp(Math.round(nextScale), MIN_VIDEO_DISPLAY_SCALE, MAX_VIDEO_DISPLAY_SCALE));
+  }, []);
 
   const loadGarmentTemplates = useCallback(async () => {
     const response = await fetch("/garment-segment-labels.json");
@@ -498,10 +583,26 @@ export default function Home() {
     return templates;
   }, []);
 
+  const loadOrigamiTemplates = useCallback(async () => {
+    const response = await fetch("/origami-segment-labels.json");
+    if (!response.ok) throw new Error("Could not load origami-segment-labels.json.");
+    const templateDocument = await response.json() as OrigamiTemplateDocument;
+    const templates = Array.isArray(templateDocument.templates) ? templateDocument.templates : [];
+    if (!templates.length) throw new Error("origami-segment-labels.json does not define any templates.");
+    setOrigamiTemplates(templates);
+    setTemplateLoadError("");
+    return templates;
+  }, []);
+
   const resolveGarmentTemplates = useCallback(async () => {
     if (garmentTemplates.length) return garmentTemplates;
     return loadGarmentTemplates();
   }, [garmentTemplates, loadGarmentTemplates]);
+
+  const resolveOrigamiTemplates = useCallback(async () => {
+    if (origamiTemplates.length) return origamiTemplates;
+    return loadOrigamiTemplates();
+  }, [loadOrigamiTemplates, origamiTemplates]);
 
   useEffect(() => {
     let cancelled = false;
@@ -509,19 +610,27 @@ export default function Home() {
       if (cancelled) return;
       setTemplateLoadError(error instanceof Error ? error.message : "Could not load garment label templates.");
     });
+    void loadOrigamiTemplates().catch((error) => {
+      if (cancelled) return;
+      setTemplateLoadError(error instanceof Error ? error.message : "Could not load robot origami label templates.");
+    });
     return () => {
       cancelled = true;
     };
-  }, [loadGarmentTemplates]);
+  }, [loadGarmentTemplates, loadOrigamiTemplates]);
 
   const timelineTicks = useMemo(() => {
     if (!totalFrames) return [];
     return Array.from({ length: 9 }, (_, index) => {
       const ratio = index / 8;
-      const frame = Math.round(ratio * maxFrame);
+      const frame = clamp(
+        timelineStartFrame + Math.round(ratio * Math.max(0, timelineFrameSpan - 1)),
+        timelineStartFrame,
+        Math.max(timelineStartFrame, timelineEndExclusive - 1),
+      );
       return { ratio, frame, time: frame / fps };
     });
-  }, [fps, maxFrame, totalFrames]);
+  }, [fps, timelineEndExclusive, timelineFrameSpan, timelineStartFrame, totalFrames]);
 
   useEffect(() => {
     let cancelled = false;
@@ -532,17 +641,47 @@ export default function Home() {
         if (cancelled) return;
         setDatasetInfo(result);
         setDatasetSession(result.active_session ?? null);
-        setDatasetMessage(result.active_session
-          ? "An unfinished annotation session is ready to resume."
-          : "Datasets ready. Start a session to sample 25% of Shorts, Top Long sleeve, and Top Short sleeve.");
+        setDatasetModeMessage(
+          "dataset",
+          result.active_session
+            ? "An unfinished annotation session is ready to resume."
+            : "Datasets ready. Start a session to sample 25% of Shorts, Top Long sleeve, and Top Short sleeve.",
+        );
       })
       .catch((error) => {
         if (cancelled) return;
-        setDatasetInfo({ available: false, root: "Human: D:\\pretrain_lehome_all_garment_data_z180 | Sim: E:\\Lehome-Dataset\\lehome_round_2_dataset\\sim_dataset\\robot_sim_ft_lehome_all_garment_data_z180", error: error instanceof Error ? error.message : "Dataset helper unavailable." });
-        setDatasetMessage("Start FrameLine with npm run dev to enable dataset mode.");
+        setDatasetInfo({
+          available: false,
+          root: "Human: D:\\pretrain_lehome_all_garment_data_z180 | Sim: E:\\Lehome-Dataset\\lehome_round_2_dataset\\sim_dataset\\robot_sim_ft_lehome_all_garment_data_z180",
+          error: error instanceof Error ? error.message : "Dataset helper unavailable.",
+        });
+        setDatasetModeMessage("dataset", "Start FrameLine with npm run dev to enable dataset mode.");
+      });
+    void fetch(`${LOCAL_HELPER}/origami/info`)
+      .then(async (response) => {
+        const result = await response.json() as DatasetInfo;
+        if (!response.ok || !result.available) throw new Error(result.error || "The robot origami dataset is unavailable.");
+        if (cancelled) return;
+        setOrigamiInfo(result);
+        setOrigamiSession(result.active_session ?? null);
+        setDatasetModeMessage(
+          "origami",
+          result.active_session
+            ? "An unfinished robot origami session is ready to resume."
+            : "Competition dataset ready. Start a season-balanced robot origami session.",
+        );
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setOrigamiInfo({
+          available: false,
+          root: "Robot Origami: E:\\Robot-Origami-Challenge\\Competition_Paper_Reprocessed_Dataset",
+          error: error instanceof Error ? error.message : "Robot origami helper unavailable.",
+        });
+        setDatasetModeMessage("origami", "Start FrameLine with npm run dev to enable robot origami mode.");
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [setDatasetModeMessage]);
 
   const seekFrame = useCallback(
     (nextFrame: number) => {
@@ -606,6 +745,21 @@ export default function Home() {
     }
   }, [isPreparing, maxFrame, prepareCompatibleVideo, seekFrame]);
 
+  const previewAnnotationBoundaryFromFrame = useCallback((nextFrame: number) => {
+    if (interactionMode !== "annotate" || !annotationLabels.length || !totalFrames) return false;
+    if (activeSegmentIndex > annotationSegments.length) return false;
+    const start = activeSegmentIndex === 0 ? 0 : annotationSegments[activeSegmentIndex - 1].end_frame_exclusive;
+    const remainingSegments = annotationLabels.length - activeSegmentIndex - 1;
+    const roomLimit = totalFrames - remainingSegments;
+    const nextSegment = annotationSegments[activeSegmentIndex + 1];
+    const maximum = Math.min(roomLimit, nextSegment ? nextSegment.end_frame_exclusive - 1 : roomLimit);
+    if (maximum < start + 1) return false;
+    const target = clamp(Math.round(nextFrame), start, maximum - 1);
+    setAnnotationPreviewEnd(target + 1);
+    seekFrame(target);
+    return true;
+  }, [activeSegmentIndex, annotationLabels.length, annotationSegments, interactionMode, seekFrame, totalFrames]);
+
   const clearArrowHold = useCallback(() => {
     if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
     holdTimerRef.current = null;
@@ -617,14 +771,18 @@ export default function Home() {
     const startHold = (direction: -1 | 1, key: string) => {
       if (activeArrowRef.current) return;
       activeArrowRef.current = key;
-      seekFrame(currentFrameRef.current + direction);
+      if (!previewAnnotationBoundaryFromFrame(currentFrameRef.current + direction)) {
+        seekFrame(currentFrameRef.current + direction);
+      }
       const started = performance.now();
 
       const repeat = () => {
         const elapsed = performance.now() - started;
         const step = elapsed > 2600 ? 12 : elapsed > 1700 ? 6 : elapsed > 900 ? 3 : 1;
         setHoldSpeed(step);
-        seekFrame(currentFrameRef.current + direction * step);
+        if (!previewAnnotationBoundaryFromFrame(currentFrameRef.current + direction * step)) {
+          seekFrame(currentFrameRef.current + direction * step);
+        }
         holdTimerRef.current = window.setTimeout(repeat, elapsed > 900 ? 48 : 78);
       };
       holdTimerRef.current = window.setTimeout(repeat, 320);
@@ -654,7 +812,7 @@ export default function Home() {
       window.removeEventListener("blur", clearArrowHold);
       clearArrowHold();
     };
-  }, [clearArrowHold, interactionMode, seekFrame, togglePlayback]);
+  }, [clearArrowHold, interactionMode, previewAnnotationBoundaryFromFrame, seekFrame, togglePlayback]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -688,9 +846,14 @@ export default function Home() {
       setWorkflowMode("manual");
       setLoadError("");
       setIsPreparing(true);
-      setDatasetMessage("Preparing selected local video…");
+      setDatasetModeMessage("dataset", "Preparing selected local video...");
+      setDatasetModeMessage("origami", "Preparing selected local video...");
       setMetadataStatus("Reading video frame metadata…");
       setIsPlaying(false);
+      setVideoDisplayScale(100);
+      setVideoZoomOrigin({ x: 50, y: 50 });
+      setTimelineZoom(1);
+      setTimelineWindowStart(0);
       setCurrentFrame(0);
       setCurrentTime(0);
       setDuration(0);
@@ -863,7 +1026,7 @@ export default function Home() {
     if (importedSegments.length) {
       setAnnotationStatus(`Loaded ${sourceLabels.length} labels and ${importedSegments.length} contiguous segments from ${sourceName}`);
     } else if (!sourceSegments.length) {
-      setAnnotationStatus(`Loaded ${sourceLabels.length} labels from ${sourceName}. Set segment 1, then press Enter to save it.`);
+      setAnnotationStatus(`Loaded ${sourceLabels.length} labels from ${sourceName}. Use left/right arrows or drag to set segment 1, then press Enter to save it.`);
     }
   }, [totalFrames]);
 
@@ -881,11 +1044,22 @@ export default function Home() {
 
   const loadSampleLabels = async () => {
     try {
-      const response = await fetch("/sample-segments.json");
+      const samplePath = isOrigamiMode ? "/origami-segment-labels.json" : "/sample-segments.json";
+      const response = await fetch(samplePath);
       if (!response.ok) throw new Error();
-      loadAnnotationDocument(await response.json() as AnnotationDocument, "sample-segments.json");
+      const document = await response.json() as AnnotationDocument;
+      if (isOrigamiMode) {
+        const templates = Array.isArray((document as OrigamiTemplateDocument).templates)
+          ? (document as OrigamiTemplateDocument).templates
+          : [];
+        const template = templates.find((candidate) => candidate.category_id === ORIGAMI_LABEL_TEMPLATE_ID);
+        if (!template) throw new Error();
+        loadAnnotationDocument(template, "origami-segment-labels.json");
+      } else {
+        loadAnnotationDocument(document, "sample-segments.json");
+      }
     } catch {
-      setAnnotationStatus("Could not load the sample segment list");
+      setAnnotationStatus(isOrigamiMode ? "Could not load the robot origami segment list" : "Could not load the sample segment list");
     }
   };
 
@@ -894,6 +1068,13 @@ export default function Home() {
     const template = templates.find((candidate) => candidate.category_id === categoryId);
     if (!template) throw new Error(`No label template is configured for ${categoryId}.`);
     loadAnnotationDocument(template, sourceName ?? `${categoryId} template`);
+  }
+
+  async function applyOrigamiTemplate(sourceName = "robot origami template") {
+    const templates = await resolveOrigamiTemplates();
+    const template = templates.find((candidate) => candidate.category_id === ORIGAMI_LABEL_TEMPLATE_ID);
+    if (!template) throw new Error("No robot origami label template is configured.");
+    loadAnnotationDocument(template, sourceName);
   }
 
   const loadSelectedManualTemplate = useCallback(async () => {
@@ -909,7 +1090,8 @@ export default function Home() {
   }, [manualCategoryId, loadAnnotationDocument, resolveGarmentTemplates]);
 
   const applyDatasetEpisode = useCallback(async (episode: DatasetEpisode) => {
-    if (!ANNOTATION_CATEGORY_IDS.has(episode.category_id)) {
+    const isOrigamiEpisode = episode.label_template_id === ORIGAMI_LABEL_TEMPLATE_ID;
+    if (!isOrigamiEpisode && !ANNOTATION_CATEGORY_IDS.has(episode.category_id)) {
       throw new Error(`This viewer is configured for Shorts, Top Long sleeve, and Top Short sleeve only. The helper returned '${episode.category_label}', so restart npm run dev to load the updated paired-dataset helper.`);
     }
     sourceFileRef.current = null;
@@ -919,23 +1101,28 @@ export default function Home() {
     setDatasetEpisode(episode);
     setDatasetCheckpointSaved(false);
     const episodeDatasetLabel = episode.dataset_label ?? episode.dataset_id ?? "dataset";
-    setFileName(`${episodeDatasetLabel.toLowerCase()}_${episode.episode_stem}_top_rgb.mp4`);
+    const mediaLabel = episode.media_label ?? (isOrigamiEpisode ? "head_left" : "top_rgb");
+    setFileName(`${episodeDatasetLabel.toLowerCase()}_${episode.episode_stem}_${mediaLabel}.mp4`);
     setFileSize(episode.video_size);
     setDuration(episode.frame_count / episode.fps);
     setFps(episode.fps);
     setTotalFrames(episode.frame_count);
+    setVideoDisplayScale(100);
+    setVideoZoomOrigin({ x: 50, y: 50 });
+    setTimelineZoom(1);
+    setTimelineWindowStart(0);
     setCurrentFrame(0);
     setCurrentTime(0);
-    setResolution(`${episode.width} Ã— ${episode.height}`);
+    setResolution(`${episode.width} × ${episode.height}`);
     setCodec("H264");
     setIsPlaying(false);
-    setMetadataStatus(`${episode.category_label} Â· dataset episode ${episode.episode_index}`);
+    setMetadataStatus(`${episode.category_label} · episode ${episode.episode_index}`);
     setAnnotationLabels([]);
     setAnnotationSegments([]);
     setAnnotationBase(null);
     setActiveSegmentIndex(0);
     setInteractionMode("scrub");
-    setAnnotationStatus("Loading the category checkpoint vocabularyâ€¦");
+    setAnnotationStatus(isOrigamiEpisode ? "Loading the robot origami checkpoint vocabulary..." : "Loading the category checkpoint vocabulary...");
     setAnnotationPreviewEnd(null);
     setProgressToggles({});
     setProgressControlPoints({});
@@ -943,12 +1130,19 @@ export default function Home() {
     annotationHistoryRef.current = [];
     annotationRedoRef.current = [];
 
-    setMetadataStatus(`${episodeDatasetLabel} - ${episode.category_label} - dataset episode ${episode.episode_index}`);
-    await applyGarmentTemplateByCategory(episode.category_id, `${episode.category_id} template`);
+    setMetadataStatus(`${episodeDatasetLabel} - ${episode.category_label} - episode ${episode.episode_index}`);
+    if (isOrigamiEpisode) {
+      await applyOrigamiTemplate("robot origami template");
+    } else {
+      await applyGarmentTemplateByCategory(episode.category_id, `${episode.category_id} template`);
+    }
     setVideoUrl(episode.video_url);
-    setDatasetMessage(`${episodeDatasetLabel} ${episode.category_label}: annotating episode ${String(episode.episode_index).padStart(6, "0")}.`);
+    setDatasetModeMessage(
+      isOrigamiMode ? "origami" : "dataset",
+      `${episodeDatasetLabel} ${episode.category_label}: annotating episode ${String(episode.episode_index).padStart(6, "0")}.`,
+    );
     setIsPreparing(false);
-  }, [applyGarmentTemplateByCategory, videoUrl]);
+  }, [applyGarmentTemplateByCategory, applyOrigamiTemplate, isOrigamiMode, resolveOrigamiTemplates, setDatasetModeMessage, videoUrl]);
 
   const cachePreparedEpisodeVideo = useCallback((item: PreparedQueueItem) => {
     if (item.browser_cached || item.episode.video_url.startsWith("blob:")) {
@@ -994,7 +1188,7 @@ export default function Home() {
     setQueuedEpisodeStatus(`Preparing next ${PREPARED_QUEUE_TARGET} episodes in background...`);
     const poll = async () => {
       try {
-        const response = await fetch(`${LOCAL_HELPER}/dataset/prepared-queue`, {
+        const response = await fetch(`${LOCAL_HELPER}/${datasetEndpointBase}/prepared-queue`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1055,25 +1249,36 @@ export default function Home() {
       }
     };
     void poll();
-  }, [cachePreparedEpisodeVideo]);
+  }, [cachePreparedEpisodeVideo, datasetEndpointBase]);
 
   const loadNextDatasetEpisode = useCallback(async (sessionOverride?: DatasetSession) => {
-    const session = sessionOverride ?? datasetSession;
+    const session = sessionOverride ?? activeDatasetSession;
     if (!session) return;
     setDatasetBusy(true);
     setDatasetCheckpointSaved(false);
-    setDatasetMessage("Preparing the next sampled episode from its Parquet frames…");
+    setDatasetModeMessage(
+      isOrigamiMode ? "origami" : "dataset",
+      isOrigamiMode
+        ? "Preparing the next robot origami episode from the competition dataset..."
+        : "Preparing the next sampled episode from its Parquet frames...",
+    );
     setIsPreparing(true);
     setLoadError("");
     try {
-      const response = await fetch(`${LOCAL_HELPER}/dataset/episode?session_id=${encodeURIComponent(session.session_id)}`);
+      const response = await fetch(`${LOCAL_HELPER}/${datasetEndpointBase}/episode?session_id=${encodeURIComponent(session.session_id)}`);
       const result = await response.json() as { session?: DatasetSession; episode?: DatasetEpisode; complete?: boolean; error?: string };
-      if (!response.ok || !result.session) throw new Error(result.error || "Could not load the next sampled episode.");
-      setDatasetSession(result.session);
+      if (!response.ok || !result.session) throw new Error(result.error || `Could not load the next ${isOrigamiMode ? "robot origami" : "sampled"} episode.`);
+      if (isOrigamiMode) setOrigamiSession(result.session);
+      else setDatasetSession(result.session);
       if (result.complete || !result.episode) {
         setDatasetEpisode(null);
         setVideoUrl(null);
-        setDatasetMessage("Sampling session complete. Every selected episode has a saved checkpoint JSON.");
+        setDatasetModeMessage(
+          isOrigamiMode ? "origami" : "dataset",
+          isOrigamiMode
+            ? "Robot origami session complete. Every selected episode has a saved checkpoint JSON."
+            : "Sampling session complete. Every selected episode has a saved checkpoint JSON.",
+        );
         setIsPreparing(false);
         return;
       }
@@ -1083,26 +1288,36 @@ export default function Home() {
       refillPreparedEpisodeQueue(result.session, result.episode);
       return;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not prepare the sampled episode.";
-      setDatasetMessage(message);
+      const message = error instanceof Error ? error.message : `Could not prepare the ${isOrigamiMode ? "robot origami" : "sampled"} episode.`;
+      setDatasetModeMessage(isOrigamiMode ? "origami" : "dataset", message);
       setLoadError(message);
       setIsPreparing(false);
     } finally {
       setDatasetBusy(false);
     }
-  }, [applyDatasetEpisode, applyGarmentTemplateByCategory, datasetSession, refillPreparedEpisodeQueue, videoUrl]);
+  }, [activeDatasetSession, applyDatasetEpisode, datasetEndpointBase, isOrigamiMode, refillPreparedEpisodeQueue, setDatasetModeMessage]);
 
   const startOrResumeDatasetSession = async () => {
     setDatasetBusy(true);
-    setDatasetMessage(datasetSession ? "Resuming the existing sampling session…" : "Randomly sampling unannotated episodes…");
+    const hasSession = Boolean(activeDatasetSession);
+    setDatasetModeMessage(
+      isOrigamiMode ? "origami" : "dataset",
+      isOrigamiMode
+        ? (hasSession ? "Resuming the existing robot origami session..." : "Selecting season-balanced robot origami episodes...")
+        : (hasSession ? "Resuming the existing sampling session..." : "Randomly sampling unannotated episodes..."),
+    );
     try {
-      const response = await fetch(`${LOCAL_HELPER}/dataset/session`, { method: "POST" });
+      const response = await fetch(`${LOCAL_HELPER}/${datasetEndpointBase}/session`, { method: "POST" });
       const result = await response.json() as { session?: DatasetSession; error?: string };
       if (!response.ok || !result.session) throw new Error(result.error || "Could not start the dataset session.");
-      setDatasetSession(result.session);
+      if (isOrigamiMode) setOrigamiSession(result.session);
+      else setDatasetSession(result.session);
       await loadNextDatasetEpisode(result.session);
     } catch (error) {
-      setDatasetMessage(error instanceof Error ? error.message : "Could not start the dataset session.");
+      setDatasetModeMessage(
+        isOrigamiMode ? "origami" : "dataset",
+        error instanceof Error ? error.message : "Could not start the dataset session.",
+      );
       setDatasetBusy(false);
     }
   };
@@ -1158,7 +1373,7 @@ export default function Home() {
   const commitCurrentSegment = useCallback(() => {
     if (!annotationLabels.length || interactionMode !== "annotate") return;
     if (annotationPreviewEnd === null) {
-      setAnnotationStatus(`Set the end of segment ${activeSegmentIndex + 1}, then press Enter to save it`);
+      setAnnotationStatus(`Use left/right arrows or drag to set the end of segment ${activeSegmentIndex + 1}, then press Enter to save it`);
       return;
     }
     if (activeSegmentIndex > annotationSegments.length) {
@@ -1222,7 +1437,7 @@ export default function Home() {
     if (index === annotationSegments.length) {
       const start = index === 0 ? 0 : annotationSegments[index - 1].end_frame_exclusive;
       seekFrame(start);
-      setAnnotationStatus(`Selected segment ${index + 1}: ${annotationLabels[index]}. Set its end, then press Enter to save.`);
+      setAnnotationStatus(`Selected segment ${index + 1}: ${annotationLabels[index]}. Use left/right arrows or drag to set its end, then press Enter to save.`);
       return;
     }
     setAnnotationStatus(`Selected segment ${index + 1}: ${annotationLabels[index]}. Save the preceding segments before setting its boundary.`);
@@ -1422,7 +1637,7 @@ export default function Home() {
     setPendingProgressPoint(null);
     setActiveSegmentIndex(0);
     setAnnotationPreviewEnd(null);
-    setAnnotationStatus(annotationLabels.length ? "Boundaries cleared. Set segment 1, then press Enter to save it." : "Load a segment list or checkpoint JSON to begin annotation");
+    setAnnotationStatus(annotationLabels.length ? "Boundaries cleared. Use left/right arrows or drag to set segment 1, then press Enter to save it." : "Load a segment list or checkpoint JSON to begin annotation");
   };
 
   const annotationComplete = annotationLabels.length > 0
@@ -1511,7 +1726,7 @@ export default function Home() {
         format: "contiguous_single_timeline",
       },
     };
-    if (datasetEpisode && datasetSession) {
+    if (datasetEpisode && activeDatasetSession) {
       try {
         const savedDatasetEpisode = datasetEpisode;
         const savedEpisodeLabel = `${savedDatasetEpisode.dataset_label} episode ${String(savedDatasetEpisode.episode_index).padStart(6, "0")}`;
@@ -1519,7 +1734,7 @@ export default function Home() {
         if (queuedEpisodes.length === 0) {
           setAnnotationStatus(`Next episode queue is not ready yet. Wait until NEXT QUEUE shows at least 1/${PREPARED_QUEUE_TARGET} ready.`);
           setQueuedEpisodeStatus(`Preparing queue: 0/${PREPARED_QUEUE_TARGET} ready`);
-          refillPreparedEpisodeQueue(datasetSession, savedDatasetEpisode);
+          refillPreparedEpisodeQueue(activeDatasetSession, savedDatasetEpisode);
           return;
         }
 
@@ -1539,18 +1754,20 @@ export default function Home() {
         setAnnotationStatus(`Opening queued next episode. Saving ${savedEpisodeLabel} in background...`);
         setPreviousSaveStatus({ state: "saving", message: `Saving ${savedEpisodeLabel}...` });
 
-        setDatasetSession(nextItem.session);
+        if (isOrigamiMode) setOrigamiSession(nextItem.session);
+        else setDatasetSession(nextItem.session);
         await applyDatasetEpisode(nextItem.episode);
         setAnnotationStatus(`Started queued ${nextItem.episode.dataset_label} episode ${String(nextItem.episode.episode_index).padStart(6, "0")}. Saving ${savedEpisodeLabel} in background.`);
         setDatasetBusy(false);
         refillPreparedEpisodeQueue(nextItem.session, nextItem.episode);
 
-        void fetch(`${LOCAL_HELPER}/dataset/checkpoint`, {
+        void fetch(`${LOCAL_HELPER}/${datasetEndpointBase}/checkpoint`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            session_id: datasetSession.session_id,
+            session_id: activeDatasetSession.session_id,
             dataset_id: savedDatasetEpisode.dataset_id,
+            category_id: savedDatasetEpisode.category_id,
             episode_index: savedDatasetEpisode.episode_index,
             expected_frame_count: totalFrames,
             return_next: false,
@@ -1584,7 +1801,9 @@ export default function Home() {
     const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: "application/json" });
     try {
       const picker = (window as unknown as { showSaveFilePicker?: LocalSavePicker }).showSaveFilePicker;
-      const localCategoryStem = datasetEpisode?.category_id ?? (isManualMode && manualCategoryId ? manualCategoryId : "manual");
+      const localCategoryStem = datasetEpisode?.label_template_id === ORIGAMI_LABEL_TEMPLATE_ID
+        ? ORIGAMI_LABEL_TEMPLATE_ID
+        : datasetEpisode?.category_id ?? (isManualMode && manualCategoryId ? manualCategoryId : "manual");
       const localVideoStem = fileName.replace(/\.[^/.]+$/, "") || "video";
       const suggestedName = `${localVideoStem}_${localCategoryStem}_checkpoints.json`;
       if (picker) {
@@ -1610,11 +1829,40 @@ export default function Home() {
     }
   };
 
+  const frameFromClientX = useCallback((clientX: number, bounds: DOMRect) => {
+    const ratio = clamp((clientX - bounds.left) / bounds.width, 0, 1);
+    return clamp(
+      timelineStartFrame + Math.round(ratio * Math.max(0, timelineFrameSpan - 1)),
+      timelineStartFrame,
+      Math.max(timelineStartFrame, timelineEndExclusive - 1),
+    );
+  }, [timelineEndExclusive, timelineFrameSpan, timelineStartFrame]);
+
   const frameFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const ratio = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
-    return Math.round(ratio * maxFrame);
+    return frameFromClientX(event.clientX, event.currentTarget.getBoundingClientRect());
   };
+
+  const handleTimelineWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!totalFrames) return;
+    event.preventDefault();
+    const anchorFrame = frameFromClientX(event.clientX, event.currentTarget.getBoundingClientRect());
+    const sensitivity = event.ctrlKey ? TIMELINE_WHEEL_ZOOM_SENSITIVITY * 1.35 : TIMELINE_WHEEL_ZOOM_SENSITIVITY;
+    const nextZoom = clamp(timelineZoom * Math.exp(-event.deltaY * sensitivity), 1, 64);
+    if (Math.abs(nextZoom - timelineZoom) < 0.01) return;
+    updateTimelineZoom(nextZoom, anchorFrame);
+  }, [frameFromClientX, timelineZoom, totalFrames, updateTimelineZoom]);
+
+  const handleVideoStageWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!videoUrl) return;
+    event.preventDefault();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setVideoZoomOrigin({
+      x: clamp(((event.clientX - bounds.left) / bounds.width) * 100, 0, 100),
+      y: clamp(((event.clientY - bounds.top) / bounds.height) * 100, 0, 100),
+    });
+    const sensitivity = event.ctrlKey ? VIDEO_WHEEL_ZOOM_SENSITIVITY * 1.35 : VIDEO_WHEEL_ZOOM_SENSITIVITY;
+    setVideoDisplayScale((current) => clamp(Math.round(current * Math.exp(-event.deltaY * sensitivity)), MIN_VIDEO_DISPLAY_SCALE, MAX_VIDEO_DISPLAY_SCALE));
+  }, [videoUrl]);
 
   const progressPointFromDrag = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -1624,7 +1872,7 @@ export default function Home() {
     const track = progressTrackRef.current;
     if (!track) return null;
     const bounds = track.getBoundingClientRect();
-    const frameDelta = Math.round(((event.clientX - drag.originClientX) / Math.max(1, bounds.width)) * maxFrame);
+    const frameDelta = Math.round(((event.clientX - drag.originClientX) / Math.max(1, bounds.width)) * Math.max(1, timelineFrameSpan - 1));
     const progressDelta = -(event.clientY - drag.originClientY) / Math.max(1, bounds.height);
     const frame = clamp(event.shiftKey ? drag.originFrame : drag.originFrame + frameDelta, segment.start_frame + 1, segment.end_frame_inclusive - 1);
     const progress = clamp(event.ctrlKey ? drag.originProgress : drag.originProgress + progressDelta, 0, 1);
@@ -1765,6 +2013,9 @@ export default function Home() {
   const selectedEnd = annotationPreviewEnd ?? selectedSegment?.end_frame_exclusive ?? Math.min(totalFrames, Math.max(selectedStart + 1, currentFrame + 1));
   const annotatedFrames = annotationSegments.length ? annotationSegments.at(-1)?.end_frame_exclusive ?? 0 : 0;
   const previewStart = selectedStart;
+  const frameToTimelinePercent = useCallback((frame: number) => (
+    ((clamp(frame, timelineStartFrame, Math.max(timelineStartFrame, timelineEndExclusive - 1)) - timelineStartFrame) / Math.max(1, timelineFrameSpan - 1)) * 100
+  ), [timelineEndExclusive, timelineFrameSpan, timelineStartFrame]);
   const progressModels = useMemo(
     () => annotationSegments.map((segment, index) => {
       const savedPoints = progressControlPoints[index] ?? [];
@@ -1781,6 +2032,12 @@ export default function Home() {
       };
     }),
     [annotationSegments, pendingProgressPoint, progressControlPoints, progressToggles],
+  );
+  const visibleAnnotationSegments = useMemo(
+    () => annotationSegments
+      .map((segment, index) => ({ segment, index }))
+      .filter(({ segment }) => segment.end_frame_exclusive > timelineStartFrame && segment.start_frame < timelineEndExclusive),
+    [annotationSegments, timelineEndExclusive, timelineStartFrame],
   );
   const activeProgress = progressModels.find(({ index }) => index === activeSegmentIndex);
   const activeProgressPoint = activeProgress?.model.per_frame[
@@ -1816,10 +2073,11 @@ export default function Home() {
       context.clearRect(0, 0, bounds.width, bounds.height);
 
       progressModels.forEach(({ segment, index, model }) => {
+        if (segment.end_frame_exclusive <= timelineStartFrame || segment.start_frame >= timelineEndExclusive) return;
         const color = SEGMENT_COLORS[index % SEGMENT_COLORS.length];
-        const bandStart = (segment.start_frame / Math.max(1, totalFrames)) * bounds.width;
-        const bandEnd = (segment.end_frame_exclusive / Math.max(1, totalFrames)) * bounds.width;
-        const frameBoundaryX = (frame: number) => (frame / Math.max(1, totalFrames)) * bounds.width;
+        const bandStart = ((Math.max(segment.start_frame, timelineStartFrame) - timelineStartFrame) / Math.max(1, timelineFrameSpan)) * bounds.width;
+        const bandEnd = ((Math.min(segment.end_frame_exclusive, timelineEndExclusive) - timelineStartFrame) / Math.max(1, timelineFrameSpan)) * bounds.width;
+        const frameBoundaryX = (frame: number) => ((frame - timelineStartFrame) / Math.max(1, timelineFrameSpan)) * bounds.width;
         context.globalAlpha = index === activeSegmentIndex ? 0.2 : 0.08;
         context.fillStyle = color;
         context.fillRect(bandStart, 0, Math.max(1, bandEnd - bandStart), bounds.height);
@@ -1830,14 +2088,15 @@ export default function Home() {
         context.lineJoin = "round";
         context.lineCap = "round";
         context.beginPath();
-        model.per_frame.forEach((point, pointIndex) => {
+        const visiblePoints = model.per_frame.filter((point) => point.frame >= timelineStartFrame && point.frame < timelineEndExclusive);
+        visiblePoints.forEach((point, pointIndex) => {
           const x = frameBoundaryX(point.frame);
           const y = bounds.height - 4 - point.progress * (bounds.height - 8);
           if (pointIndex === 0) context.moveTo(x, y);
           else context.lineTo(x, y);
         });
-        const lastPoint = model.per_frame.at(-1);
-        if (lastPoint) {
+        const lastPoint = visiblePoints.at(-1);
+        if (lastPoint && segment.end_frame_exclusive <= timelineEndExclusive) {
           context.lineTo(
             frameBoundaryX(segment.end_frame_exclusive),
             bounds.height - 4 - lastPoint.progress * (bounds.height - 8),
@@ -1846,6 +2105,7 @@ export default function Home() {
         context.stroke();
 
         model.direction_changes.forEach((change) => {
+          if (change.frame < timelineStartFrame || change.frame >= timelineEndExclusive) return;
           const x = frameBoundaryX(change.frame);
           const y = bounds.height - 4 - change.progress * (bounds.height - 8);
           context.beginPath();
@@ -1861,9 +2121,24 @@ export default function Home() {
     const observer = new ResizeObserver(drawProgress);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [activeSegmentIndex, maxFrame, progressModels, totalFrames]);
+  }, [activeSegmentIndex, progressModels, timelineEndExclusive, timelineFrameSpan, timelineStartFrame]);
 
-  const datasetSessionComplete = datasetSession?.status === "complete";
+  const datasetSessionComplete = activeDatasetSession?.status === "complete";
+  const activeSessionIsOrigami = activeDatasetSession?.session_mode === "robot_origami";
+  const origamiSeasonProgress = useMemo(
+    () => activeSessionIsOrigami
+      ? [...(activeDatasetSession?.datasets?.[0]?.categories ?? [])].sort(
+        (left, right) => Number(left.order_index ?? 0) - Number(right.order_index ?? 0),
+      )
+      : [],
+    [activeDatasetSession, activeSessionIsOrigami],
+  );
+  const timelineCoverageLabel = totalFrames
+    ? `${timelineStartFrame.toLocaleString()}-${Math.max(timelineStartFrame, timelineEndExclusive - 1).toLocaleString()}`
+    : "0-0";
+  const timelineZoomLabel = totalFrames
+    ? `${Math.round((timelineFrameSpan / Math.max(1, totalFrames)) * 100)}% visible`
+    : "100% visible";
   const manualTemplateOptions = garmentTemplates
     .map((template) => ({
       id: String(template.category_id ?? ""),
@@ -1897,46 +2172,61 @@ export default function Home() {
             <p>Local, source-frame video inspector</p>
           </div>
         </div>
-        {datasetSession && (
+        {isDatasetWorkflow && activeDatasetSession && (
           <div className="dataset-session-tracker" aria-label="Dataset annotation session progress">
             <div className="dataset-tracker-summary">
-              <span>SESSION</span>
-              <strong>{datasetSession.completed_count}/{datasetSession.sampled_count}</strong>
-              <small>episodes saved</small>
+              <span>{activeSessionIsOrigami ? "ORIGAMI" : "SESSION"}</span>
+              <strong>{activeDatasetSession.completed_count}/{activeDatasetSession.sampled_count}</strong>
+              <small>{activeSessionIsOrigami ? `round ${activeDatasetSession.current_round ?? 1}/${activeDatasetSession.round_count ?? 1}` : "episodes saved"}</small>
             </div>
-            <div className="dataset-source-trackers">
-              {(datasetSession.datasets ?? []).map((dataset) => (
-                <div
-                  key={dataset.id}
-                  className={`dataset-source-tracker ${dataset.id === datasetSession.active_dataset_id ? "is-active" : ""}`}
-                >
-                  <div className="dataset-source-summary">
-                    <span>{dataset.label}</span>
-                    <strong>{dataset.completed_count}/{dataset.sampled_count}</strong>
+            {activeSessionIsOrigami ? (
+              <div className="origami-season-trackers" aria-label="Robot origami season coverage">
+                {origamiSeasonProgress.map((season) => (
+                  <div
+                    key={season.id}
+                    className={`origami-season-chip ${season.id === activeDatasetSession.active_category_id ? "is-active" : ""} ${season.remaining_count === 0 ? "is-complete" : ""}`}
+                    title={season.full_label ?? season.label}
+                  >
+                    <span>{season.label}</span>
+                    <strong>{season.completed_count}/{season.sampled_count}</strong>
                   </div>
-                  <div className="dataset-category-trackers">
-                    {(dataset.categories ?? []).map((category) => (
-                      <div
-                        key={`${dataset.id}-${category.id}`}
-                        className={`${dataset.id === datasetSession.active_dataset_id && category.id === datasetSession.active_category_id ? "is-active" : ""} ${category.remaining_count === 0 ? "is-complete" : ""}`}
-                      >
-                        <span>{category.label}</span>
-                        <strong>{category.completed_count}/{category.sampled_count}</strong>
-                      </div>
-                    ))}
+                ))}
+              </div>
+            ) : (
+              <div className="dataset-source-trackers">
+                {(activeDatasetSession.datasets ?? []).map((dataset) => (
+                  <div
+                    key={dataset.id}
+                    className={`dataset-source-tracker ${dataset.id === activeDatasetSession.active_dataset_id ? "is-active" : ""}`}
+                  >
+                    <div className="dataset-source-summary">
+                      <span>{dataset.label}</span>
+                      <strong>{dataset.completed_count}/{dataset.sampled_count}</strong>
+                    </div>
+                    <div className="dataset-category-trackers">
+                      {(dataset.categories ?? []).map((category) => (
+                        <div
+                          key={`${dataset.id}-${category.id}`}
+                          className={`${dataset.id === activeDatasetSession.active_dataset_id && category.id === activeDatasetSession.active_category_id ? "is-active" : ""} ${category.remaining_count === 0 ? "is-complete" : ""}`}
+                        >
+                          <span>{category.label}</span>
+                          <strong>{category.completed_count}/{category.sampled_count}</strong>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
-        {isDatasetMode && datasetSession && (
+        {isDatasetWorkflow && activeDatasetSession && (
           <div className={`previous-save-status is-${previousSaveStatus.state}`} title={previousSaveStatus.path ?? previousSaveStatus.message}>
             <span>PREVIOUS SAVE</span>
             <strong>{previousSaveStatus.message}</strong>
           </div>
         )}
-        {isDatasetMode && datasetSession && (
+        {isDatasetWorkflow && activeDatasetSession && (
           <div className={`previous-save-status is-${preparedEpisodeQueue.length > 0 ? "saved" : "saving"}`} title={queuedEpisodeStatus}>
             <span>NEXT QUEUE</span>
             <strong>{preparedEpisodeQueue.length > 0 ? `${preparedEpisodeQueue.length}/${PREPARED_QUEUE_TARGET} ready` : queuedEpisodeStatus}</strong>
@@ -1962,19 +2252,22 @@ export default function Home() {
           <div className="drop-illustration"><span className="upload-glyph">↑</span></div>
           <div className="home-mode-switch" aria-label="Annotation workflow mode">
             <button className={isDatasetMode ? "is-active" : ""} onClick={() => setWorkflowMode("dataset")}>Paired dataset mode</button>
+            <button className={isOrigamiMode ? "is-active" : ""} onClick={() => setWorkflowMode("origami")}>Robot origami mode</button>
             <button className={isManualMode ? "is-active" : ""} onClick={() => setWorkflowMode("manual")}>Manual video mode</button>
           </div>
-          <p className="eyebrow">{isDatasetMode ? "LEHOME DATASET ANNOTATION" : "MANUAL VIDEO ANNOTATION"}</p>
+          <p className="eyebrow">{isDatasetMode ? "LEHOME DATASET ANNOTATION" : isOrigamiMode ? "ROBOT ORIGAMI ANNOTATION" : "MANUAL VIDEO ANNOTATION"}</p>
           <h2>{isPreparing
-            ? (isDatasetMode ? "Preparing an episode…" : "Preparing a local video…")
+            ? (isDatasetWorkflow ? "Preparing an episode..." : "Preparing a local video...")
             : isDatasetMode
               ? (datasetSessionComplete ? "Sampling session complete" : "Annotate sampled episodes")
+              : isOrigamiMode
+                ? (datasetSessionComplete ? "Robot origami session complete" : "Annotate robot origami episodes")
               : "Annotate a local video"}</h2>
           <p className="empty-copy">
             {isPreparing
-              ? datasetMessage
-              : loadError || (isDatasetMode
-                ? datasetMessage
+              ? activeDatasetMessage
+              : loadError || (isDatasetWorkflow
+                ? activeDatasetMessage
                 : (templateLoadError || "Choose a garment category, open a video, annotate the timeline, then save the output JSON locally."))}
           </p>
           {isDatasetMode && datasetInfo?.available && !datasetSessionComplete && !isPreparing && (
@@ -1996,6 +2289,27 @@ export default function Home() {
                 <span className="button-glyph">▶</span>{datasetSession ? "Resume sampled session" : "Start 25% sampling session"}
               </button>
               <small>Only Shorts, Top Long sleeve, and Top Short sleeve episodes without a saved temporal checkpoint are eligible. The session alternates Human then Sim inside each category.</small>
+            </div>
+          )}
+          {isOrigamiMode && origamiInfo?.available && !datasetSessionComplete && !isPreparing && (
+            <div className="dataset-launch-card">
+              <div className="dataset-source-list">
+                {origamiInfo.datasets?.map((dataset) => (
+                  <div className="dataset-root" key={dataset.id}>
+                    <span>{dataset.label} dataset</span>
+                    <strong>{dataset.root}</strong>
+                  </div>
+                )) ?? <div className="dataset-root"><span>Dataset</span><strong>{origamiInfo.root}</strong></div>}
+              </div>
+              <div className="dataset-category-preview">
+                <span><strong>{origamiInfo.sampling?.season_count ?? activeDatasetSession?.season_count ?? 0}</strong>seasons</span>
+                <span><strong>{origamiInfo.sampling?.episodes_per_season ?? activeDatasetSession?.episodes_per_season ?? 0}</strong>episodes / season</span>
+                <span><strong>{origamiInfo.sampling?.planned_episode_count ?? activeDatasetSession?.sampled_count ?? 0}</strong>planned episodes</span>
+              </div>
+              <button className="primary-button" disabled={datasetBusy} onClick={() => void startOrResumeDatasetSession()}>
+                <span className="button-glyph">▶</span>{origamiSession ? "Resume robot origami session" : "Start 5-per-season session"}
+              </button>
+              <small>Head-left videos only. The queue annotates round 1 across every season before returning for round 2.</small>
             </div>
           )}
           {isManualMode && !isPreparing && (
@@ -2027,14 +2341,14 @@ export default function Home() {
               <small>Manual mode uses the selected category vocabulary from garment-segment-labels.json and saves the completed checkpoints JSON locally.</small>
             </div>
           )}
-          {!isPreparing && isDatasetMode && (
+          {!isPreparing && isDatasetWorkflow && (
             <button className="secondary-button standalone-video-button" onClick={() => { setWorkflowMode("manual"); inputRef.current?.click(); }}>
               Open a standalone video instead
             </button>
           )}
           {isPreparing && <div className="conversion-progress" aria-label="Converting video"><span /><span /><span /></div>}
-          {isDatasetMode && datasetSessionComplete && datasetSession && (
-            <div className="session-complete-summary">{datasetSession.completed_count} of {datasetSession.sampled_count} sampled episodes saved</div>
+          {isDatasetWorkflow && datasetSessionComplete && activeDatasetSession && (
+            <div className="session-complete-summary">{activeDatasetSession.completed_count} of {activeDatasetSession.sampled_count} sampled episodes saved</div>
           )}
         </section>
       ) : (
@@ -2048,12 +2362,15 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="stage-and-inspector">
-            <div className="video-stage">
+            <div className="stage-and-inspector">
+            <div className="video-stage" onWheel={handleVideoStageWheel}>
               <video
                 ref={videoRef}
                 src={videoUrl}
-                style={{ maxWidth: `${videoDisplayScale}%`, maxHeight: `${videoDisplayScale}%` }}
+                style={{
+                  transform: `scale(${videoDisplayScale / 100})`,
+                  transformOrigin: `${videoZoomOrigin.x}% ${videoZoomOrigin.y}%`,
+                }}
                 playsInline
                 onLoadedMetadata={onLoadedMetadata}
                 onTimeUpdate={onTimeUpdate}
@@ -2087,11 +2404,11 @@ export default function Home() {
                     <input
                       aria-label="Video display size"
                       type="range"
-                      min="50"
-                      max="100"
+                      min={String(MIN_VIDEO_DISPLAY_SCALE)}
+                      max={String(MAX_VIDEO_DISPLAY_SCALE)}
                       step="1"
                       value={videoDisplayScale}
-                      onChange={(event) => setVideoDisplayScale(Number(event.target.value))}
+                      onChange={(event) => updateVideoDisplayScale(Number(event.target.value))}
                     />
                     <strong>{videoDisplayScale}%</strong>
                   </div>
@@ -2113,7 +2430,7 @@ export default function Home() {
                   </div>
                   <div className="annotation-actions">
                     <button onClick={() => annotationInputRef.current?.click()}>Load JSON</button>
-                    <button onClick={() => void loadSampleLabels()}>Use sample labels</button>
+                    <button onClick={() => void loadSampleLabels()}>{isOrigamiMode ? "Use origami labels" : "Use sample labels"}</button>
                     {!datasetEpisode && isManualMode && (
                       <>
                         <label className="manual-template-inline">
@@ -2152,6 +2469,7 @@ export default function Home() {
                       <label><span>End exclusive</span><input type="number" min={selectedStart + 1} max={totalFrames} value={selectedEnd} onChange={(event) => setAnnotationPreviewEnd(clamp(Number(event.target.value), selectedStart + 1, totalFrames))} /></label>
                       <div><span>Frames</span><strong>{Math.max(0, selectedEnd - selectedStart)}</strong></div>
                       {activeSegmentIndex === annotationLabels.length - 1 && <button onClick={() => setAnnotationPreviewEnd(totalFrames)}>Set end to video end</button>}
+                      <div className="enter-to-save"><kbd>←</kbd><kbd>→</kbd><span>Move the segment boundary</span></div>
                       <div className="enter-to-save"><kbd>Enter</kbd><span>Save segment and continue</span></div>
                       <div className="enter-to-save"><kbd>Ctrl Z</kbd><span>Undo last annotation change</span></div>
                     </div>
@@ -2205,7 +2523,7 @@ export default function Home() {
           <div className="timeline-panel">
             <div className="timeline-heading">
               <div><p className="eyebrow">SINGLE ANNOTATION TIMELINE</p><span>{interactionMode === "annotate"
-                ? "Drag to preview the selected segment end, then press Enter to save and continue"
+                ? "Use left/right arrows or drag to preview the selected segment end, then press Enter to save and continue"
                 : interactionMode === "progress"
                   ? "Scrub outside the progress lane to position the frame cursor; click the lane to create its point"
                   : "Drag the playhead or click anywhere to seek"}</span></div>
@@ -2214,6 +2532,13 @@ export default function Home() {
                   <button className={interactionMode === "scrub" ? "is-active" : ""} onClick={() => switchTimelineMode("scrub")}>Scrub <kbd>S</kbd></button>
                   <button className={interactionMode === "annotate" ? "is-active" : ""} disabled={!annotationLabels.length} onClick={() => switchTimelineMode("annotate")}>Annotate <kbd>A</kbd></button>
                   <button className={interactionMode === "progress" ? "is-active" : ""} disabled={!annotationSegments.length} onClick={() => switchTimelineMode("progress")}>Progress Edit <kbd>P</kbd></button>
+                </div>
+                <div className="timeline-zoom-controls" aria-label="Timeline zoom">
+                  <button onClick={() => updateTimelineZoom(timelineZoom / 2)} disabled={timelineZoom <= 1}>-</button>
+                  <button onClick={() => updateTimelineZoom(1)}>Fit</button>
+                  <button onClick={() => updateTimelineZoom(timelineZoom * 2)} disabled={!totalFrames || timelineFrameSpan <= 12}>+</button>
+                  <strong>{timelineZoomLabel}</strong>
+                  <span>{timelineCoverageLabel}</span>
                 </div>
                 <div className="keyboard-hints">
                   <kbd>↑</kbd><kbd>↓</kbd><span>select</span><kbd>←</kbd><kbd>→</kbd><span>frame</span><kbd>Enter</kbd><span>save</span>
@@ -2224,6 +2549,7 @@ export default function Home() {
             </div>
             <div
               className={`timeline ${interactionMode === "annotate" ? "is-annotating" : ""} ${interactionMode === "progress" ? "is-progress-editing" : ""}`}
+              onWheel={handleTimelineWheel}
               onPointerDown={startTimelineInteraction}
               onPointerMove={moveTimelineInteraction}
               onPointerUp={finishTimelineInteraction}
@@ -2238,13 +2564,13 @@ export default function Home() {
               ))}
               <div className="annotation-track">
                 {!annotationLabels.length && <div className="track-empty"><span className="video-glyph">▰</span><strong>{fileName.replace(/\.[^/.]+$/, "")}</strong><span>{totalFrames} source frames · {fps.toFixed(3)} FPS</span></div>}
-                {annotationSegments.map((segment, index) => (
+                {visibleAnnotationSegments.map(({ segment, index }) => (
                   <div
                     className={`timeline-segment ${index === activeSegmentIndex ? "is-selected" : ""}`}
                     key={`${segment.segment_id}-${segment.end_frame_exclusive}`}
                     style={{
-                      left: `${(segment.start_frame / totalFrames) * 100}%`,
-                      width: `${(segment.num_frames / totalFrames) * 100}%`,
+                      left: `${((Math.max(segment.start_frame, timelineStartFrame) - timelineStartFrame) / Math.max(1, timelineFrameSpan)) * 100}%`,
+                      width: `${((Math.min(segment.end_frame_exclusive, timelineEndExclusive) - Math.max(segment.start_frame, timelineStartFrame)) / Math.max(1, timelineFrameSpan)) * 100}%`,
                       background: SEGMENT_COLORS[index % SEGMENT_COLORS.length],
                     }}
                   >
@@ -2252,12 +2578,14 @@ export default function Home() {
                     <span>{segment.start_frame}–{segment.end_frame_inclusive}</span>
                   </div>
                 ))}
-                {annotationPreviewEnd !== null && interactionMode === "annotate" && (
+                {annotationPreviewEnd !== null
+                  && interactionMode === "annotate"
+                  && Math.min(clamp(annotationPreviewEnd, previewStart + 1, totalFrames), timelineEndExclusive) > Math.max(previewStart, timelineStartFrame) && (
                   <div
                     className="timeline-segment is-preview"
                     style={{
-                      left: `${(previewStart / totalFrames) * 100}%`,
-                      width: `${((clamp(annotationPreviewEnd, previewStart + 1, totalFrames) - previewStart) / totalFrames) * 100}%`,
+                      left: `${((Math.max(previewStart, timelineStartFrame) - timelineStartFrame) / Math.max(1, timelineFrameSpan)) * 100}%`,
+                      width: `${((Math.min(clamp(annotationPreviewEnd, previewStart + 1, totalFrames), timelineEndExclusive) - Math.max(previewStart, timelineStartFrame)) / Math.max(1, timelineFrameSpan)) * 100}%`,
                       background: SEGMENT_COLORS[activeSegmentIndex % SEGMENT_COLORS.length],
                     }}
                   >
@@ -2270,12 +2598,13 @@ export default function Home() {
                 <canvas ref={progressCanvasRef} />
                 {(progressControlPoints[activeSegmentIndex] ?? [])
                   .filter((point) => point.frame !== pendingProgressPoint?.originalFrame)
+                  .filter((point) => point.frame >= timelineStartFrame && point.frame < timelineEndExclusive)
                   .map((point) => (
                   <i
                     className="progress-control-dot is-saved"
                     key={`${activeSegmentIndex}-${point.frame}`}
                     style={{
-                      left: `${(point.frame / Math.max(1, maxFrame)) * 100}%`,
+                      left: `${frameToTimelinePercent(point.frame)}%`,
                       top: `${(1 - point.progress) * 100}%`,
                       borderColor: SEGMENT_COLORS[activeSegmentIndex % SEGMENT_COLORS.length],
                     }}
@@ -2285,7 +2614,7 @@ export default function Home() {
                   <i
                     className={`progress-control-dot is-current ${pendingProgressPoint ? "is-pending" : ""}`}
                     style={{
-                      left: `${(progressEditPoint.frame / Math.max(1, maxFrame)) * 100}%`,
+                      left: `${frameToTimelinePercent(progressEditPoint.frame)}%`,
                       top: `${(1 - progressEditPoint.progress) * 100}%`,
                       background: SEGMENT_COLORS[activeSegmentIndex % SEGMENT_COLORS.length],
                     }}
@@ -2299,8 +2628,8 @@ export default function Home() {
                   </strong>
                 )}
               </div>
-              {hoverFrame !== null && (
-                <div className="hover-playhead" style={{ left: `${(hoverFrame / Math.max(1, maxFrame)) * 100}%` }} />
+              {hoverFrame !== null && hoverFrame >= timelineStartFrame && hoverFrame < timelineEndExclusive && (
+                <div className="hover-playhead" style={{ left: `${frameToTimelinePercent(hoverFrame)}%` }} />
               )}
               <div className="active-playhead" style={{ left: `${progress * 100}%` }}>
                 <div className="playhead-cap" /><div className="playhead-label">F {currentFrame}</div>
